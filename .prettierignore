@@ -1,0 +1,5 @@
+public
+dist
+example
+*.md
+package-lock.json

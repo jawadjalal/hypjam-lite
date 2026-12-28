@@ -1,0 +1,6 @@
+node_modules/
+dist/
+example/
+.DS_Store
+!public/sample/*.mp4
+!public/sample/*.mp3

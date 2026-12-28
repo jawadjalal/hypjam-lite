@@ -1,0 +1,270 @@
+[
+ {
+  "id": "whip-pan",
+  "name": "whip pan",
+  "use": "A change of place or idea with energy",
+  "ms": 400,
+  "swap": 0.48,
+  "params": {
+   "direction": {
+    "type": "vec2",
+    "default": [
+     -1,
+     0
+    ]
+   },
+   "blur": {
+    "type": "float",
+    "default": 0.4,
+    "min": 0,
+    "max": 1
+   }
+  },
+  "glsl": "// WhipPan — GLSL ES 3.00, generated from https://github.com/gl-transitions/gl-transitions/blob/master/transitions/WhipPan.glsl\n// Author: gre\n// License: MIT\n// Description: A fast camera pan that streaks both images with motion blur, the incoming one arriving from the opposite side\n// Tags: slide, motion-blur, directional\n\n// @param Direction in which the images move\n// @range(0, 1) Length of the motion blur at full speed\n\nconst int SAMPLES = 24;\n\n// The panned strip: the outgoing image, then the incoming one behind it\nvec4 strip(vec2 q, vec2 d) {\n  vec2 qt = q + d;\n  // which side of the seam between the two images (works for diagonals too)\n  if (dot(q - 0.5, -d) < 0.5 * dot(d, d)) {\n    return getFromColor(clamp(q, 0.0, 1.0));\n  }\n  return getToColor(clamp(qt, 0.0, 1.0));\n}\n\nfloat rand(vec2 co) {\n  return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);\n}\n\nvec4 transition(vec2 uv) {\n  vec2 d = sign(direction);\n  float p = progress;\n  float h = 1.0 - abs(2.0 * p - 1.0); // 0 at both ends, 1 in the middle\n  // mostly cubic, with a bit of linear so that it starts moving at once\n  float e = 0.5 * h * (0.1 + 0.9 * h * h);\n  float pos = p < 0.5 ? e : 1.0 - e;\n  float len = blur * h * (0.1 + 2.7 * h * h) / 2.8; // follows the speed\n\n  vec2 q = uv - d * pos;\n  // average along the motion, jittered to hide the sample steps\n  float jitter = rand(uv);\n  vec3 color = vec3(0.0);\n  float alpha = 0.0;\n  for (int i = 0; i < SAMPLES; i++) {\n    float t = (float(i) + jitter) / float(SAMPLES) - 0.5;\n    vec4 c = strip(q + d * t * len, d);\n    color += c.rgb * c.a;\n    alpha += c.a;\n  }\n  return vec4(color / max(alpha, 1e-5), alpha / float(SAMPLES));\n}\n",
+  "sounds": [
+   {
+    "sound": "whoosh-fast-2",
+    "offset_ms": 0,
+    "gain_db": -4
+   }
+  ]
+ },
+ {
+  "id": "zoom-blur",
+  "name": "zoom blur",
+  "use": "Pushing into a detail or a product",
+  "ms": 450,
+  "swap": 0.52,
+  "params": {
+   "strength": {
+    "type": "float",
+    "default": 0.4,
+    "min": 0,
+    "max": 1
+   }
+  },
+  "glsl": "// CrossZoom — GLSL ES 3.00, generated from https://github.com/gl-transitions/gl-transitions/blob/master/transitions/CrossZoom.glsl\n// License: MIT\n// Author: rectalogic\n// Description: A crossfade through a strong zoom blur\n// Tags: zoom, blur, blend\n// Preview: 0.5\n// ported by gre from https://gist.github.com/rectalogic/b86b90161503a0023231\n\n// Converted from https://github.com/rectalogic/rendermix-basic-effects/blob/master/assets/com/rendermix/CrossZoom/CrossZoom.frag\n// Which is based on https://github.com/evanw/glfx.js/blob/master/src/filters/blur/zoomblur.js\n// With additional easing functions from https://github.com/rectalogic/rendermix-basic-effects/blob/master/assets/com/rendermix/Easing/Easing.glsllib\n\n// @range(0, 1) Blur strength\n\nconst float PI = 3.141592653589793;\n\nfloat Linear_ease(in float begin, in float change, in float duration, in float time) {\n    return change * time / duration + begin;\n}\n\nfloat Exponential_easeInOut(in float begin, in float change, in float duration, in float time) {\n    if (time == 0.0)\n        return begin;\n    else if (time == duration)\n        return begin + change;\n    time = time / (duration / 2.0);\n    if (time < 1.0)\n        return change / 2.0 * pow(2.0, 10.0 * (time - 1.0)) + begin;\n    return change / 2.0 * (-pow(2.0, -10.0 * (time - 1.0)) + 2.0) + begin;\n}\n\nfloat Sinusoidal_easeInOut(in float begin, in float change, in float duration, in float time) {\n    return -change / 2.0 * (cos(PI * time / duration) - 1.0) + begin;\n}\n\nfloat rand (vec2 co) {\n  return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);\n}\n\nvec4 crossFade(in vec2 uv, in float dissolve) {\n    return mix(getFromColor(uv), getToColor(uv), dissolve);\n}\n\nvec4 transition(vec2 uv) {\n    vec2 texCoord = uv.xy / vec2(1.0).xy;\n\n    vec2 center = vec2(Linear_ease(0.25, 0.5, 1.0, progress), 0.5);\n    float dissolve = Exponential_easeInOut(0.0, 1.0, 1.0, progress);\n\n    // Mirrored sinusoidal loop. 0->strength then strength->0\n    float strength = Sinusoidal_easeInOut(0.0, strength, 0.5, progress);\n\n    vec4 color = vec4(0.0);\n    float total = 0.0;\n    vec2 toCenter = center - texCoord;\n\n    /* randomize the lookup values to hide the fixed number of samples */\n    float offset = rand(uv);\n\n    for (float t = 0.0; t <= 40.0; t++) {\n        float percent = (t + offset) / 40.0;\n        float weight = 4.0 * (percent - percent * percent);\n        color += crossFade(texCoord + toCenter * percent * strength, dissolve) * weight;\n        total += weight;\n    }\n    return color / total;\n}\n",
+  "sounds": [
+   {
+    "sound": "whoosh-mid-1",
+    "offset_ms": 0,
+    "gain_db": -6
+   }
+  ]
+ },
+ {
+  "id": "stretch-slide",
+  "name": "stretch slide",
+  "use": "Playful product or app demos",
+  "ms": 500,
+  "swap": 0.46,
+  "params": {
+   "direction": {
+    "type": "vec2",
+    "default": [
+     -1,
+     0
+    ]
+   },
+   "stretch": {
+    "type": "float",
+    "default": 0.6,
+    "min": 0,
+    "max": 1
+   },
+   "bounce": {
+    "type": "float",
+    "default": 0.6,
+    "min": 0,
+    "max": 1
+   }
+  },
+  "glsl": "// StretchSlide — GLSL ES 3.00, generated from https://github.com/gl-transitions/gl-transitions/blob/master/transitions/StretchSlide.glsl\n// Author: gre\n// License: MIT\n// Description: The outgoing image stretches out long as it shoots away to one side, pulling in the incoming one squashed behind it, which overshoots and springs back to its shape\n// Tags: slide, stretch, squash, elastic, bounce, directional\n\n// @param Direction in which the images slide\n// @range(0, 1) How long the outgoing image stretches and how much the squashed incoming one bulges\n// @range(0, 1) How far the incoming image overshoots before it springs back to its shape\n\nconst float PI = 3.14159265;\n\nvec2 mirror(vec2 v) {\n  return 1.0 - abs(1.0 - mod(v, 2.0));\n}\n\nvec4 transition(vec2 uv) {\n  float dl = length(direction);\n  vec2 d = dl > 1e-6 ? direction / dl : vec2(-1.0, 0.0);\n  vec2 n = vec2(-d.y, d.x);\n  // s: position along the slide across the frame, from 0 (trailing side) to 1 (leading side)\n  float ext = abs(d.x) + abs(d.y);\n  vec2 q = uv - 0.5;\n  float s = 0.5 + dot(q, d) / ext;\n  float t = progress;\n\n  // the slide accelerates into the landing (a smoothstep when there is no bounce)\n  float land = mix(1.0, 0.5, bounce);\n  float m = 3.0 * bounce; // speed at the landing, relative to a linear slide\n  float x = clamp(t / land, 0.0, 1.0);\n  float e = x * x * (3.0 - 2.0 * x) + m * x * x * (x - 1.0);\n  // then a damped spring, starting at the landing speed, that comes to rest exactly at the end\n  float w = 2.5 * PI;\n  float u = clamp((t - land) / max(1.0 - land, 1e-4), 0.0, 1.0);\n  float osc = m * (1.0 - land) / (land * w) * exp(-u) * sin(w * u) * (1.0 - u) * (1.0 - u);\n  // past the landing the frame stays covered: the spring stretches the incoming image\n  // along the slide, and squashes it back into a sideways bulge\n  float len = e + max(osc, 0.0);\n  float bulge = 1.0 - e + 3.0 * max(-osc, 0.0);\n\n  float g = 1.0 + 0.6 * stretch * bulge;\n  vec2 pt = q + d * (s / max(len, 1e-4) - s) * ext;\n  pt -= n * dot(pt, n) * (1.0 - 1.0 / g);\n  vec4 b = getToColor(mirror(pt + 0.5));\n\n  float l = 1.0 + 4.0 * stretch * e;\n  float k = clamp(1.6 * stretch * e, 0.0, 0.8);\n  float y = max(s - e, 0.0) / l;\n  // invert y = (1 + k) v - k v^2\n  float v = 2.0 * y / ((1.0 + k) + sqrt((1.0 + k) * (1.0 + k) - 4.0 * k * y));\n  vec4 a = getFromColor(mirror(q + d * (v - s) * ext + 0.5));\n\n  return (s < len || t >= land) ? b : a;\n}\n",
+  "sounds": []
+ },
+ {
+  "id": "slash",
+  "name": "slash",
+  "use": "A sharp reveal or a versus",
+  "ms": 550,
+  "swap": 0.5,
+  "params": {
+   "angle": {
+    "type": "float",
+    "default": 25,
+    "min": -75,
+    "max": 75
+   },
+   "separation": {
+    "type": "float",
+    "default": 0.06,
+    "min": 0,
+    "max": 0.3
+   },
+   "flash": {
+    "type": "vec4",
+    "default": [
+     1,
+     0.96,
+     0.88,
+     1
+    ]
+   },
+   "shadow": {
+    "type": "vec4",
+    "default": [
+     0,
+     0,
+     0,
+     0.45
+    ]
+   }
+  },
+  "glsl": "// SlashSplit — GLSL ES 3.00, generated from https://github.com/gl-transitions/gl-transitions/blob/master/transitions/SlashSplit.glsl\n// Author: gre\n// License: MIT\n// Description: A bright blade stroke slashes diagonally across the outgoing image with a flash, then the two cut halves slip along the cut in opposite directions and fly off the frame, casting soft shadows on the incoming image beneath\n// Tags: split, slide, flash, shadow\n\n// @range(-75, 75) Angle of the cut against the horizontal, in degrees\n// @range(0, 0.3) How far the halves move apart across the cut as they slide, relative to the image height\n// @color Color of the blade stroke and its flash (alpha sets the intensity)\n// @color Color of the shadow cast on the incoming image\n\n// part of the transition during which the blade crosses the frame\nconst float CUT = 0.18;\nconst float EDGE = 0.0015;\nconst vec2 SHADOW_OFFSET = vec2(0.015, -0.022);\nconst float SHADOW_BLUR = 0.035;\n\n// signed distance (aspect units) to the frame rectangle centered on 0, negative inside\nfloat boxDistance (vec2 q) {\n  vec2 d = abs(q) - 0.5 * vec2(ratio, 1.0);\n  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);\n}\n\n// one half of the outgoing image, moved by v; s = 1 for the half above the cut, -1 below\n// returns the image point of screen point q (xy) and a signed distance to the half (z, negative inside);\n// the half overhangs its edges by half an edge width so that the still image covers the frame exactly\nvec3 piece (vec2 q, vec2 v, vec2 n, float s) {\n  vec2 y = q - v;\n  return vec3(y, max(boxDistance(y), -s * dot(y, n)) - 0.5 * EDGE);\n}\n\nvec4 transition (vec2 uv) {\n  float p = progress;\n  float a = radians(angle);\n  vec2 T = vec2(cos(a), sin(a));\n  vec2 N = vec2(-T.y, T.x);\n  vec2 q = (uv - 0.5) * vec2(ratio, 1.0);\n  float d = dot(q, N);\n  float along = dot(q, T);\n\n  float t = clamp((p - 0.8 * CUT) / (1.0 - 0.8 * CUT), 0.0, 1.0);\n  float open = separation * (1.0 - pow(1.0 - t, 3.0));\n  float margin = length(SHADOW_OFFSET) + SHADOW_BLUR + 2.0 * EDGE;\n  float exitX = (ratio + separation + margin) / max(abs(T.x), 1e-3);\n  float exitY = (1.0 + separation + margin) / max(abs(T.y), 1e-3);\n  float slide = min(exitX, exitY) * t * t * (1.5 - 0.5 * t);\n  vec2 vUp = T * slide + N * open;\n\n  vec4 to = getToColor(uv);\n  vec2 sq = q - SHADOW_OFFSET;\n  float sdUp = piece(sq, vUp, N, 1.0).z;\n  float sdDown = piece(sq, -vUp, N, -1.0).z;\n  float sh = shadow.a * smoothstep(0.0, 0.1, t) * (1.0 - smoothstep(-0.5 * SHADOW_BLUR, SHADOW_BLUR, min(sdUp, sdDown)));\n  vec4 c = vec4(mix(to.rgb, shadow.rgb, sh), to.a);\n\n  float reach = 0.5 * length(vec2(ratio, 1.0)) + 0.1;\n  float k = clamp(p / CUT, 0.0, 1.0);\n  float head = mix(-reach, reach, 1.0 - (1.0 - k) * (1.0 - k));\n  float behind = head - along;\n  float drawn = clamp(0.5 + behind / EDGE, 0.0, 1.0);\n\n  float rim = flash.a * smoothstep(0.0, CUT, p) * (1.0 - 0.6 * t) * drawn;\n  for (int i = 0; i < 2; i++) {\n    float s = i == 0 ? 1.0 : -1.0;\n    vec3 h = piece(q, s * vUp, N, s);\n    float cover = clamp(0.5 - h.z / EDGE, 0.0, 1.0);\n    vec4 col = getFromColor(clamp(h.xy / vec2(ratio, 1.0) + 0.5, 0.0, 1.0));\n    float e = max(s * dot(h.xy, N), 0.0);\n    col.rgb = mix(col.rgb, flash.rgb, rim * exp(-e / 0.004) * col.a);\n    c = mix(c, col, cover);\n  }\n\n  float tail = drawn * (0.35 + 0.65 * exp(-max(behind, 0.0) * 4.0));\n  float env = smoothstep(0.0, 0.03, p) * (1.0 - smoothstep(CUT, CUT + 0.12, p));\n  float core = exp(-abs(d) / 0.0025) + 0.35 * exp(-abs(d) / 0.02);\n  float spark = exp(-length(vec2(behind, d)) / 0.03) * (1.0 - k);\n  float glow = flash.a * env * (core * tail + spark);\n  float burst = flash.a * 0.25 * smoothstep(0.6 * CUT, CUT, p) * (1.0 - smoothstep(CUT, CUT + 0.15, p));\n  c.rgb = mix(c.rgb, flash.rgb, burst * c.a);\n  c.rgb += flash.rgb * glow * c.a;\n  return c;\n}\n",
+  "sounds": []
+ },
+ {
+  "id": "flash",
+  "name": "flash",
+  "use": "A photo moment or a beat drop",
+  "ms": 250,
+  "swap": 0.5,
+  "params": {
+   "color": {
+    "type": "vec3",
+    "default": [
+     1,
+     1,
+     1
+    ]
+   }
+  },
+  "glsl": "// FlashFade — GLSL ES 3.00, generated from https://github.com/gl-transitions/gl-transitions/blob/master/transitions/FlashFade.glsl\n// Author: gre\n// License: MIT\n// Description: A crossfade that brightens toward a color in the middle\n// Tags: fade, color, flash\n// @color Color the images brighten toward\nvec4 transition (vec2 uv) {\n  return mix(\n    getFromColor(uv) + vec4(progress*color, 0.0),\n    getToColor(uv) + vec4((1.0-progress)*color, 0.0),\n    progress\n  );\n}\n",
+  "sounds": [
+   {
+    "sound": "boom-1",
+    "offset_ms": 0,
+    "gain_db": -5
+   }
+  ]
+ },
+ {
+  "id": "film-burn",
+  "name": "film burn",
+  "use": "Memories, travel, a warm change of time",
+  "ms": 800,
+  "swap": 0.5,
+  "params": {
+   "Seed": {
+    "type": "float",
+    "default": 2.31
+   }
+  },
+  "glsl": "// FilmBurn — GLSL ES 3.00, generated from https://github.com/gl-transitions/gl-transitions/blob/master/transitions/FilmBurn.glsl\n// Author: Anastasia Dunbar\n// License: MIT\n// Description: Glowing film-burn light leaks wash over the image and reveal the incoming one\n// Tags: burn, film, light-leak\n// Preview: 0.5\n// @param Random seed\nfloat sigmoid(float x, float a) {\n    float b = pow(x*2.,a)/2.;\n    if (x > .5) {\n        b = 1.-pow(2.-(x*2.),a)/2.;\n    }\n\treturn b;\n}\nfloat rand(float co){\n    return fract(sin((co*24.9898)+Seed)*43758.5453);\n}\nfloat rand(vec2 co){\n    return fract(sin(dot(co.xy ,vec2(12.9898,78.233))) * 43758.5453);\n}\nfloat apow(float a,float b) { return pow(abs(a),b)*sign(b); }\nvec3 pow3(vec3 a,vec3 b) { return vec3(apow(a.r,b.r),apow(a.g,b.g),apow(a.b,b.b)); }\nfloat ease(float x) {\n    return x > .5 ? 1.-2.*(1.-x)*(1.-x) : 2.*x*x;\n}\nfloat random(vec2 co, float k) {\n    return fract(sin(dot(co+10., vec2(12.9898+(k*.5),78.233+Seed))) * 43758.5453);\n}\nvec4 corners(vec2 co, float k) {\n    vec2 c = floor(co);\n    return vec4(random(c,k),random(c+vec2(1.,0.),k),random(c+vec2(0.,1.),k),random(c+vec2(1.,1.),k));\n}\nfloat bilinear(vec4 v, vec2 co) {\n    float x = ease(fract(co.x));\n    return mix(mix(v.x,v.y,x),mix(v.z,v.w,x),ease(fract(co.y)));\n}\nfloat smooth_random(vec2 co, float shft) {\n    return bilinear(mix(corners(co,floor(shft)),corners(co,floor(shft+1.)),ease(fract(shft))),co);\n}\n#define pi 3.14159265358979323\n#define clamps(x) clamp(x,0.,1.)\n\nvec4 transition(vec2 p) {\n  vec3 f = vec3(0.);\n  for (float i = 0.; i < 13.; i++) {\n    f += sin(((p.x*rand(i)*6.)+(progress*8.))+rand(i+1.43))*sin(((p.y*rand(i+4.4)*6.)+(progress*6.))+rand(i+2.4));\n    float x = p.x-bilinear(corners(vec2(progress*1.3),i+1.),vec2(progress*1.3));\n    float sharp = mix(20.,70.,rand(i));\n    if (abs(x)*sharp < 1.) f += 1.-clamps(length(vec2(x,p.y-smooth_random(vec2(progress*.5),i+6.25)))*sharp);\n  }\n  f += 4.;\n  f /= 11.;\n  f = pow3(f*vec3(1.,0.7,0.6),vec3(1.,2.-sin(progress*pi),1.3));\n  f *= sin(progress*pi);\n  \n  p -= .5;\n  p *= 1.+(smooth_random(vec2(progress*5.),6.3)*sin(progress*pi)*.05);\n  p += .5;\n  \n  float bluramount = sin(progress*pi)*.03;\n  #define repeats  50.\n  float turned = sigmoid(progress,10.);\n  vec4 blurred_image = vec4(0.);\n  vec2 dir = vec2(1.,0.);\n  // from one tap to the next, degrees(360./repeats)\n  vec2 turn = vec2(cos(412.5296125),sin(412.5296125));\n  for (float i = 0.; i < repeats; i++) { \n      vec2 q = dir * (rand(vec2(i,p.x+p.y))+bluramount);\n      vec2 uv2 = p+(q*bluramount);\n      blurred_image += mix(getFromColor(uv2),getToColor(uv2),turned);\n      dir = vec2(dir.x*turn.x-dir.y*turn.y, dir.x*turn.y+dir.y*turn.x);\n  }\n  blurred_image /= repeats;\n  \n  return blurred_image+vec4(f,0.);\n}\n",
+  "sounds": []
+ },
+ {
+  "id": "paper-tear",
+  "name": "paper tear",
+  "use": "Throwing out the old way",
+  "ms": 700,
+  "swap": 0.44,
+  "params": {
+   "roughness": {
+    "type": "float",
+    "default": 0.12,
+    "min": 0,
+    "max": 0.3
+   },
+   "tilt": {
+    "type": "float",
+    "default": 0.1,
+    "min": 0,
+    "max": 0.5
+   },
+   "rim": {
+    "type": "float",
+    "default": 0.012,
+    "min": 0,
+    "max": 0.05
+   },
+   "paper": {
+    "type": "vec4",
+    "default": [
+     1,
+     0.98,
+     0.94,
+     1
+    ]
+   },
+   "shadow": {
+    "type": "vec4",
+    "default": [
+     0,
+     0,
+     0,
+     0.35
+    ]
+   }
+  },
+  "glsl": "// PaperTear — GLSL ES 3.00, generated from https://github.com/gl-transitions/gl-transitions/blob/master/transitions/PaperTear.glsl\n// Author: gre\n// License: MIT\n// Description: The outgoing image tears in two along a ragged line, and the halves are pulled apart to reveal the incoming one\n// Tags: split, horizontal, shadow\n\n// @range(0, 0.3) How far the tear wanders from the middle, relative to the image height\n// @range(0, 0.5) How much the top of each half leans away first, so that the tear opens from the top\n// @range(0, 0.05) Width of the white torn edge, relative to the image height\n// @color Color of the paper fibers on the torn edges\n// @color Color of the shadow cast on the incoming image\n\nfloat tri (float x) {\n  return abs(fract(x) - 0.5) - 0.25;\n}\n\n// horizontal position of the tear at height y: smooth meanders...\nfloat meander (float y) {\n  return 0.5 * ratio + roughness * (0.5 * sin(y * 4.7 + 1.3) + 0.25 * sin(y * 11.3 + 4.1));\n}\n\n// ...and sharp jags\nfloat tear (float y) {\n  return meander(y) + roughness * (0.1 * sin(y * 29.0 + 0.7) + 0.35 * tri(y * 19.0 + sin(y * 7.0)) + 0.12 * tri(y * 47.0 + 0.6 * sin(y * 13.0)));\n}\n\nfloat fibers (float y, float seed) {\n  return rim * (0.7 + 0.3 * sin(y * 37.0 + seed) + 0.4 * tri(y * 83.0 + seed));\n}\n\n// the left half (or the mirrored right half) slides out, its top leaning away first:\n// from a point on screen to the point of the paper (the frame edges stay covered)\nvec2 unfold (vec2 q, float away, float lean) {\n  return vec2(q.x + away + lean * q.y, q.y);\n}\n\n// a torn half over bg; e: distance past the torn edge, limit: how far the fibers reach, aa: edge softness\nvec4 torn (vec4 bg, vec4 col, float e, float limit, float aa) {\n  vec4 c = vec4(mix(col.rgb, paper.rgb, clamp(0.5 + e / aa, 0.0, 1.0) * paper.a), col.a);\n  return mix(bg, c, clamp(0.5 - (e - limit) / aa, 0.0, 1.0));\n}\n\nvec4 transition (vec2 uv) {\n  float p = progress;\n  float away = p * p * (0.5 * ratio + 0.1 + roughness + 2.0 * rim); // far enough to leave the frame\n  float lean = tilt * p * (2.0 - p);\n  float fiber = smoothstep(0.0, 0.15, p); // no torn edge on the intact image\n  float aa = 0.002 * fiber + 1e-6;\n  vec2 q = vec2(uv.x * ratio, uv.y);\n  vec2 l = unfold(q, away, lean);\n  vec2 r = unfold(vec2(ratio - q.x, q.y), away, lean);\n  float el = l.x - tear(l.y); // > 0 right of the left half's torn edge\n  float er = r.x - (ratio - tear(r.y)); // > 0 left of the right half's torn edge\n  vec2 sq = q - vec2(0.01, 0.0);\n  float dl = unfold(sq, away, lean).x - meander(sq.y);\n  float dr = unfold(vec2(ratio - sq.x, sq.y), away, lean).x - (ratio - meander(sq.y));\n  vec4 to = getToColor(uv);\n  float sh = shadow.a * (1.0 - smoothstep(-0.02, 0.08, min(dl, dr)));\n  vec4 c = vec4(mix(to.rgb, shadow.rgb, sh), to.a);\n  if (r.x >= 0.0) {\n    c = torn(c, getFromColor(vec2(1.0 - r.x / ratio, r.y)), er, fibers(r.y, 2.0) * 1.5 * fiber, aa);\n  }\n  if (l.x >= 0.0) {\n    c = torn(c, getFromColor(vec2(l.x / ratio, l.y)), el, fibers(l.y, 0.0) * fiber, aa);\n  }\n  return c;\n}\n",
+  "sounds": [
+   {
+    "sound": "paper-rip-1",
+    "offset_ms": 0,
+    "gain_db": -4
+   }
+  ]
+ },
+ {
+  "id": "dissolve",
+  "name": "dissolve",
+  "use": "Time passing",
+  "ms": 500,
+  "swap": 0.5,
+  "params": {},
+  "glsl": "// Fade — GLSL ES 3.00, generated from https://github.com/gl-transitions/gl-transitions/blob/master/transitions/Fade.glsl\n// Author: gre\n// License: MIT\n// Description: A linear crossfade between the two images\n// Tags: fade, blend\n\nvec4 transition (vec2 uv) {\n  return mix(\n    getFromColor(uv),\n    getToColor(uv),\n    progress\n  );\n}\n",
+  "sounds": []
+ },
+ {
+  "id": "defocus",
+  "name": "defocus",
+  "use": "A soft change of scene",
+  "ms": 500,
+  "swap": 0.5,
+  "params": {
+   "blurSize": {
+    "type": "float",
+    "default": 0.02
+   }
+  },
+  "glsl": "// DefocusBlur — GLSL ES 3.00, generated from https://github.com/gl-transitions/gl-transitions/blob/master/transitions/DefocusBlur.glsl\n// Author: Sergey Kosarevsky\n// License: MIT\n// Description: A crossfade through an out-of-focus blur\n// Tags: blur, blend\n// Ported from https://gist.github.com/corporateshark/b9f8e5675c647e615419\n\n// @param Amount of blur\n\n// 12-tap Poisson disk\n// https://github.com/spite/Wagner/blob/master/fragment-shaders/poisson-disc-blur-fs.glsl\n\nvec4 transition(vec2 uv) {\n  float T = progress;\n  float half_ = 0.5;\n  float D = (T < half_) ? mix(0.0, blurSize, T / half_) : mix(blurSize, 0.0, (T - half_) / half_);\n  vec4 C0 = getFromColor(uv);\n  vec4 C1 = getToColor(uv);\n  C0 += getFromColor(vec2(-0.326, -0.406) * D + uv);\n  C1 += getToColor(vec2(-0.326, -0.406) * D + uv);\n  C0 += getFromColor(vec2(-0.840, -0.074) * D + uv);\n  C1 += getToColor(vec2(-0.840, -0.074) * D + uv);\n  C0 += getFromColor(vec2(-0.696,  0.457) * D + uv);\n  C1 += getToColor(vec2(-0.696,  0.457) * D + uv);\n  C0 += getFromColor(vec2(-0.203,  0.621) * D + uv);\n  C1 += getToColor(vec2(-0.203,  0.621) * D + uv);\n  C0 += getFromColor(vec2( 0.962, -0.195) * D + uv);\n  C1 += getToColor(vec2( 0.962, -0.195) * D + uv);\n  C0 += getFromColor(vec2( 0.473, -0.480) * D + uv);\n  C1 += getToColor(vec2( 0.473, -0.480) * D + uv);\n  C0 += getFromColor(vec2( 0.519,  0.767) * D + uv);\n  C1 += getToColor(vec2( 0.519,  0.767) * D + uv);\n  C0 += getFromColor(vec2( 0.185, -0.893) * D + uv);\n  C1 += getToColor(vec2( 0.185, -0.893) * D + uv);\n  C0 += getFromColor(vec2( 0.507,  0.064) * D + uv);\n  C1 += getToColor(vec2( 0.507,  0.064) * D + uv);\n  C0 += getFromColor(vec2( 0.896,  0.412) * D + uv);\n  C1 += getToColor(vec2( 0.896,  0.412) * D + uv);\n  C0 += getFromColor(vec2(-0.322, -0.933) * D + uv);\n  C1 += getToColor(vec2(-0.322, -0.933) * D + uv);\n  C0 += getFromColor(vec2(-0.792, -0.598) * D + uv);\n  C1 += getToColor(vec2(-0.792, -0.598) * D + uv);\n  C0 /= 13.0;\n  C1 /= 13.0;\n  return mix(C0, C1, T);\n}\n",
+  "sounds": []
+ },
+ {
+  "id": "dip-to-black",
+  "name": "dip to black",
+  "use": "Ending a chapter",
+  "ms": 600,
+  "swap": 0.5,
+  "params": {
+   "color": {
+    "type": "vec4",
+    "default": [
+     0,
+     0,
+     0,
+     1
+    ]
+   },
+   "colorPhase": {
+    "type": "float",
+    "default": 0.4,
+    "min": 0,
+    "max": 1
+   }
+  },
+  "glsl": "// FadeColor — GLSL ES 3.00, generated from https://github.com/gl-transitions/gl-transitions/blob/master/transitions/FadeColor.glsl\n// Author: gre\n// License: MIT\n// Description: A fade through a solid color, black by default\n// Tags: fade, color\n// @color Color to fade through\n// @range(0, 1) How long the color shows in the middle\nvec4 transition (vec2 uv) {\n  return mix(\n    mix(color, getFromColor(uv), smoothstep(1.0-colorPhase, 0.0, progress)),\n    mix(color, getToColor(uv), smoothstep(    colorPhase, 1.0, progress)),\n    progress);\n}\n",
+  "sounds": []
+ }
+]
